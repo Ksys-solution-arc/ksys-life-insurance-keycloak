@@ -89,6 +89,11 @@ clientScopes:
           introspection.token.claim: "true"
 
 clients:
+  # Keycloak's own account page (password, authenticator, sessions): its origin listed
+  # explicitly, so the token call is accepted behind CloudFront and Kong
+  - clientId: account-console
+    webOrigins:
+      - "https://auth.$(env:KSYS_DOMAIN)"
   # The customer portal: a browser app, so a public client with PKCE (no secret in the browser)
   - clientId: customer-portal
     name: KSYS Life customer portal
