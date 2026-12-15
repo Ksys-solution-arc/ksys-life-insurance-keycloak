@@ -68,6 +68,9 @@ spec:
               value: "true"
             - name: KC_HTTP_PORT
               value: "8080"
+            # Visitors use HTTPS (CloudFront, ALB); Kong passes that on in X-Forwarded-Proto
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
             # Admin console only through port-forward
             - name: KC_HOSTNAME_ADMIN
               value: http://localhost:8080
