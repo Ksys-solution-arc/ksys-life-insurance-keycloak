@@ -71,9 +71,6 @@ spec:
             # Admin console only through port-forward
             - name: KC_HOSTNAME_ADMIN
               value: http://localhost:8080
-            # Calls from inside the cluster (the realm configuration Job) may use the internal address
-            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
-              value: "true"
             - name: KC_HEALTH_ENABLED
               value: "true"
             - name: KC_METRICS_ENABLED
