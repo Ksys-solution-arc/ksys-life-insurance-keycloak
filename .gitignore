@@ -1,0 +1,8 @@
+# kustomize build output
+rendered/
+# exported realms can contain secrets and user data
+*-realm-export.json
+# never commit secrets
+*.pem
+*.key
+.env

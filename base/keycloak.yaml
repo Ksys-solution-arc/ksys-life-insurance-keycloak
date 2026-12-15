@@ -1,0 +1,158 @@
+# Keycloak server (official image) in production mode.
+#
+#   Browser -> CloudFront -> ALB -> Kong (route on auth.<domain>, only /realms/ksys-customers,
+#   /realms/ksys-staff and /resources) -> Service keycloak:8080 -> this pod (Istio ambient mTLS)
+#
+# - TLS ends at CloudFront/ALB; inside the cluster Keycloak speaks HTTP on 8080 (encrypted by the mesh).
+# - KC_HOSTNAME (full https URL) fixes every link and token issuer to https://auth.<domain>.
+# - The admin console is not public: open it through kubectl port-forward on http://localhost:8080
+#   (KC_HOSTNAME_ADMIN).
+# - Several pods share sessions through the database (default jdbc-ping cache stack), so prod
+#   runs 2 replicas without extra setup.
+# - Health and metrics on the management port 9000 (not routed by Kong).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+    spec:
+      serviceAccountName: keycloak
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          args: ["start"]
+          envFrom:
+            - configMapRef:
+                name: keycloak-env
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL_PORT
+              value: "5432"
+            - name: KC_DB_URL_DATABASE
+              value: keycloak
+            # RDS accepts only encrypted connections
+            - name: KC_DB_URL_PROPERTIES
+              value: "?sslmode=require"
+            - name: KC_DB_USERNAME
+              value: keycloak
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-db
+                  key: password
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HTTP_PORT
+              value: "8080"
+            # Admin console only through port-forward
+            - name: KC_HOSTNAME_ADMIN
+              value: http://localhost:8080
+            # Calls from inside the cluster (the realm configuration Job) may use the internal address
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_METRICS_ENABLED
+              value: "true"
+            - name: KC_LOG_CONSOLE_OUTPUT
+              value: json
+            # First start only: creates the master realm's administrator and the service account
+            # the realm configuration Job signs in with (Keycloak marks both as temporary)
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin
+                  key: username
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin
+                  key: password
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin
+                  key: client-id
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin
+                  key: client-secret
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          # The first start creates the database tables: allow up to 5 minutes
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              memory: 1280Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            # "start" re-checks its build options and writes under /opt/keycloak, so the root
+            # filesystem stays writable; nothing else is allowed (no capabilities, non-root).
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: management
+      port: 9000
+      targetPort: management

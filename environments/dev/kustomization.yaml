@@ -1,0 +1,46 @@
+# dev: Keycloak at https://auth.dev.ksysglobaltech.online for the customer portal
+# (https://dev.ksysglobaltech.online) and the staff portal (https://staff.dev.ksysglobaltech.online).
+# Argo CD Application keycloak (platform-addon clusters/dev/5-keycloak.yaml) builds this folder.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: keycloak-env
+    behavior: merge
+    literals:
+      - KC_HOSTNAME=https://auth.dev.ksysglobaltech.online
+      # infrastructure: terraform output rds_address (dev)
+      - KC_DB_URL_HOST=ksys-dev-postgres.c0xm4syq0ixx.us-east-1.rds.amazonaws.com
+  - name: keycloak-db-init-env
+    behavior: merge
+    literals:
+      - PGHOST=ksys-dev-postgres.c0xm4syq0ixx.us-east-1.rds.amazonaws.com
+      # infrastructure: terraform output rds_master_secret_arn (dev)
+      - MASTER_SECRET_ARN=arn:aws:secretsmanager:us-east-1:214920156606:secret:rds!db-456cb1aa-d72c-41b7-b337-b699286de5b3-4Bixkp
+  - name: keycloak-config-env
+    behavior: merge
+    literals:
+      # Same as the infrastructure repository's domain_name
+      - KSYS_DOMAIN=dev.ksysglobaltech.online
+      # true once an SMTP server is set in the customers realm (README > Email)
+      - KSYS_EMAIL_ENABLED=false
+
+patches:
+  # Secrets Manager names of this environment (infrastructure repository creates them empty)
+  - target:
+      kind: ExternalSecret
+      name: keycloak-db
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: ksys-dev/keycloak/db-password
+  - target:
+      kind: ExternalSecret
+      name: keycloak-admin
+    patch: |-
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ksys-dev/keycloak/admin

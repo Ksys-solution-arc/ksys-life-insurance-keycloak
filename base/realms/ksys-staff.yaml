@@ -1,0 +1,144 @@
+# Realm for KSYS staff: the staff portal (https://staff.<domain>).
+# Staff accounts are created by an administrator (no self-registration) and must set up an
+# authenticator app (TOTP) at first sign-in. The WAF only lets office networks open this realm's
+# pages. Applied by keycloak-config-cli (base/job.yaml).
+realm: ksys-staff
+displayName: KSYS Life staff
+enabled: true
+sslRequired: external
+
+registrationAllowed: false
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+editUsernameAllowed: false
+rememberMe: false
+verifyEmail: false
+# Administrators reset staff passwords (admin console); no self-service reset
+resetPasswordAllowed: false
+
+passwordPolicy: "length(14) and maxLength(128) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername and notEmail and passwordHistory(10)"
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 5
+waitIncrementSeconds: 120
+maxFailureWaitSeconds: 3600
+minimumQuickLoginWaitSeconds: 60
+quickLoginCheckMilliSeconds: 1000
+maxDeltaTimeSeconds: 43200
+
+# 2-step verification: any authenticator app (Google/Microsoft Authenticator, FreeOTP)
+otpPolicyType: totp
+otpPolicyAlgorithm: HmacSHA1
+otpPolicyDigits: 6
+otpPolicyPeriod: 30
+otpPolicyLookAheadWindow: 1
+
+# Shorter sessions than customers: one working day at most
+accessTokenLifespan: 300
+ssoSessionIdleTimeout: 900
+ssoSessionMaxLifespan: 28800
+revokeRefreshToken: true
+refreshTokenMaxReuse: 0
+
+eventsEnabled: true
+eventsExpiration: 31536000
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+
+requiredActions:
+  # Every staff account must configure 2-step verification before its first sign-in completes
+  - alias: CONFIGURE_TOTP
+    name: Configure OTP
+    providerId: CONFIGURE_TOTP
+    enabled: true
+    defaultAction: true
+    priority: 10
+    config: {}
+
+roles:
+  realm:
+    - name: underwriter
+      description: Creates and approves policies
+    - name: claims-handler
+      description: Reviews and settles claims
+    - name: payments-officer
+      description: Handles premiums, payments and refunds
+    - name: customer-support
+      description: Looks up customers and policies, answers questions
+    - name: ksys-admin
+      description: KSYS administrator, can also manage staff accounts
+
+# Give people access by adding them to a group, not by single roles
+groups:
+  - name: Underwriting
+    realmRoles: [underwriter]
+  - name: Claims
+    realmRoles: [claims-handler]
+  - name: Finance
+    realmRoles: [payments-officer]
+  - name: Support
+    realmRoles: [customer-support]
+  - name: Administrators
+    realmRoles: [ksys-admin]
+    clientRoles:
+      realm-management: [manage-users, view-users, query-users, query-groups, view-events]
+
+clientScopes:
+  - name: ksys-api
+    description: Access to the KSYS Life APIs behind Kong
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "false"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: audience-ksys-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: ksys-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+      - name: roles-top-level
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-realm-role-mapper
+        consentRequired: false
+        config:
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+
+clients:
+  - clientId: staff-portal
+    name: KSYS Life staff portal
+    description: Staff portal pages at https://staff.$(env:KSYS_DOMAIN)
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    rootUrl: https://staff.$(env:KSYS_DOMAIN)
+    baseUrl: /dashboard.html
+    redirectUris:
+      - https://staff.$(env:KSYS_DOMAIN)/*
+    webOrigins:
+      - https://staff.$(env:KSYS_DOMAIN)
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://staff.$(env:KSYS_DOMAIN)/*
+    defaultClientScopes:
+      - basic
+      - web-origins
+      - acr
+      - profile
+      - email
+      - roles
+      - ksys-api

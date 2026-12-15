@@ -1,0 +1,10 @@
+# Never take both Keycloak pods down at once (node upgrades, scale-down).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: keycloak
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak

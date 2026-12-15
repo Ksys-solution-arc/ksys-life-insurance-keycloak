@@ -1,0 +1,64 @@
+# prod: Keycloak at https://auth.<prod domain>. Two pods on different nodes and zones, and a
+# PodDisruptionBudget so one always serves during node maintenance.
+# Replace every REPLACE_... value when the prod environment exists (README > Setup).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - pdb.yaml
+
+configMapGenerator:
+  - name: keycloak-env
+    behavior: merge
+    literals:
+      - KC_HOSTNAME=https://auth.REPLACE_PROD_DOMAIN
+      - KC_DB_URL_HOST=REPLACE_WITH_rds_address
+  - name: keycloak-db-init-env
+    behavior: merge
+    literals:
+      - PGHOST=REPLACE_WITH_rds_address
+      - MASTER_SECRET_ARN=REPLACE_WITH_rds_master_secret_arn
+  - name: keycloak-config-env
+    behavior: merge
+    literals:
+      - KSYS_DOMAIN=REPLACE_PROD_DOMAIN
+      - KSYS_EMAIL_ENABLED=false
+
+patches:
+  - target:
+      kind: ExternalSecret
+      name: keycloak-db
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: ksys-prod/keycloak/db-password
+  - target:
+      kind: ExternalSecret
+      name: keycloak-admin
+    patch: |-
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ksys-prod/keycloak/admin
+  - target:
+      kind: Deployment
+      name: keycloak
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: keycloak
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: keycloak

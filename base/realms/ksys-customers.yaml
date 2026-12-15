@@ -1,0 +1,122 @@
+# Realm for policyholders: the customer portal (https://<domain>).
+# Applied by keycloak-config-cli (base/job.yaml). $(env:NAME) values come from
+# environments/<env>/kustomization.yaml. Keycloak RealmRepresentation format.
+realm: ksys-customers
+displayName: KSYS Life
+displayNameHtml: "<strong>KSYS Life</strong> Insurance"
+enabled: true
+sslRequired: external
+
+# Sign-up and sign-in: email + password, customers register themselves
+registrationAllowed: true
+registrationEmailAsUsername: true
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+editUsernameAllowed: false
+rememberMe: true
+# Need an SMTP server (README > Email); false until one is configured
+verifyEmail: $(env:KSYS_EMAIL_ENABLED)
+resetPasswordAllowed: $(env:KSYS_EMAIL_ENABLED)
+
+# Passwords and brute-force protection
+passwordPolicy: "length(12) and maxLength(128) and upperCase(1) and lowerCase(1) and digits(1) and notUsername and notEmail and passwordHistory(5)"
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 5
+waitIncrementSeconds: 60
+maxFailureWaitSeconds: 900
+minimumQuickLoginWaitSeconds: 60
+quickLoginCheckMilliSeconds: 1000
+maxDeltaTimeSeconds: 43200
+
+# Tokens and sessions
+accessTokenLifespan: 300
+ssoSessionIdleTimeout: 1800
+ssoSessionMaxLifespan: 36000
+revokeRefreshToken: true
+refreshTokenMaxReuse: 0
+
+# Audit: login events and admin changes, kept 90 days (no request bodies: they can hold personal data)
+eventsEnabled: true
+eventsExpiration: 7776000
+adminEventsEnabled: true
+adminEventsDetailsEnabled: false
+
+roles:
+  realm:
+    - name: customer
+      description: KSYS Life policyholder (customer portal)
+    # Every new customer gets the customer role
+    - name: default-roles-ksys-customers
+      description: Roles every customer gets
+      composite: true
+      composites:
+        realm:
+          - customer
+          - offline_access
+          - uma_authorization
+
+clientScopes:
+  # Added to every portal token: audience "ksys-api" (Kong checks it) and the realm roles as a
+  # top-level "roles" claim (Kong can pass it to the services)
+  - name: ksys-api
+    description: Access to the KSYS Life APIs behind Kong
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "false"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: audience-ksys-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: ksys-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+      - name: roles-top-level
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-realm-role-mapper
+        consentRequired: false
+        config:
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+
+clients:
+  # The customer portal: a browser app, so a public client with PKCE (no secret in the browser)
+  - clientId: customer-portal
+    name: KSYS Life customer portal
+    description: Customer portal pages at https://$(env:KSYS_DOMAIN)
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    rootUrl: https://$(env:KSYS_DOMAIN)
+    baseUrl: /my.html
+    redirectUris:
+      - https://$(env:KSYS_DOMAIN)/*
+    webOrigins:
+      - https://$(env:KSYS_DOMAIN)
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://$(env:KSYS_DOMAIN)/*
+    defaultClientScopes:
+      - basic
+      - web-origins
+      - acr
+      - profile
+      - email
+      - roles
+      - ksys-api
+    optionalClientScopes:
+      - offline_access

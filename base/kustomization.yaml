@@ -1,0 +1,57 @@
+# Keycloak for KSYS Life: server, database setup, passwords, realms and the Job that applies them.
+# Argo CD builds environments/<env>, which adds that environment's settings on top of this.
+#
+# Sync order (Argo CD waves):
+#   -2  service accounts, ExternalSecrets (passwords), ConfigMaps
+#   -1  Job keycloak-db-init (database + login on RDS)
+#    0  Keycloak Deployment and Service
+#   PostSync  Job keycloak-config (realms, clients, roles)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: keycloak
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: ksys-life-insurance
+    includeSelectors: false
+
+resources:
+  - serviceaccounts.yaml
+  - externalsecrets.yaml
+  - db-init-job.yaml
+  - keycloak.yaml
+  - config-job.yaml
+
+configMapGenerator:
+  # Keycloak server settings that differ per environment
+  - name: keycloak-env
+    literals:
+      - KC_HOSTNAME=REPLACE_IN_ENVIRONMENT # https://auth.<domain>
+      - KC_DB_URL_HOST=REPLACE_IN_ENVIRONMENT # RDS address (infrastructure output rds_address)
+  # Database setup Job settings
+  - name: keycloak-db-init-env
+    literals:
+      - AWS_REGION=us-east-1
+      - PGHOST=REPLACE_IN_ENVIRONMENT # RDS address
+      - PGPORT=5432
+      - PGSSLMODE=require
+      - MASTER_SECRET_ARN=REPLACE_IN_ENVIRONMENT # infrastructure output rds_master_secret_arn
+  - name: keycloak-db-init-script
+    files:
+      - db-init.sh=files/db-init.sh
+  # Every realm file in realms/ (keycloak-config-cli imports them all)
+  - name: keycloak-realms
+    files:
+      - realms/ksys-customers.yaml
+      - realms/ksys-staff.yaml
+  # Values the realm files use as $(env:NAME)
+  - name: keycloak-config-env
+    literals:
+      - KSYS_DOMAIN=REPLACE_IN_ENVIRONMENT # customer portal domain
+      - KSYS_EMAIL_ENABLED=false
+
+generatorOptions:
+  # Created before the Sync hook Job that reads them
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"

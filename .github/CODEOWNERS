@@ -1,0 +1,3 @@
+# Who must approve pull requests here. Enforced by the ruleset on main ("Require review from Code Owners").
+# Keycloak decides who can sign in to KSYS Life, so every change needs the platform owner.
+*    @Yaathvik2020

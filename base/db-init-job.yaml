@@ -1,0 +1,108 @@
+# Creates or updates Keycloak's database and login on the shared RDS before Keycloak starts.
+# Argo CD runs it on every sync (Sync hook, after the Secrets in wave -2, before Keycloak in
+# wave 0); it is safe to repeat. Same pattern as the app's ksys-db-init Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-db-init
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak-db-init
+    spec:
+      serviceAccountName: keycloak-db-init
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Reads the RDS-managed master secret with this Job's Pod Identity role. Keycloak itself
+        # never sees the master password.
+        - name: read-master-secret
+          image: public.ecr.aws/aws-cli/aws-cli:2.43.5
+          command: ["/bin/sh", "-c"]
+          args:
+            - >-
+              aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$MASTER_SECRET_ARN"
+              --query SecretString --output text > /work/master.json
+          envFrom:
+            - configMapRef:
+                name: keycloak-db-init-env
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: db-init
+          image: postgres:18-alpine
+          command: ["/bin/sh", "/scripts/db-init.sh"]
+          envFrom:
+            - configMapRef:
+                name: keycloak-db-init-env
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DATABASES
+              value: keycloak:keycloak
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-db
+                  key: password
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: keycloak-db-init-script
