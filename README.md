@@ -65,6 +65,17 @@ aws secretsmanager put-secret-value --secret-id ksys-$ENV/keycloak/admin --secre
 
 Keycloak uses `ksys-<env>/keycloak/admin` only at its **first** start (bootstrap administrator).
 
+Partner client secrets (realm `ksys-partners`, one key per partner client in
+`base/realms/ksys-partners.yaml`). Set before the first sync that includes the realm:
+
+```bash
+aws secretsmanager put-secret-value --secret-id ksys-$ENV/keycloak/partner-clients \
+  --secret-string "$(printf '{"PARTNER_ACME_INSURANCE_SECRET":"%s"}' "$(openssl rand -hex 32)")"
+```
+
+Adding a partner later: put the whole JSON again with the new key added (put-secret-value
+replaces the value), then add the client to the realm file.
+
 ## Changing the configuration
 
 | Change | Where |
@@ -72,6 +83,7 @@ Keycloak uses `ksys-<env>/keycloak/admin` only at its **first** start (bootstrap
 | Realm settings, clients, roles, groups, password policy | `base/realms/*.yaml`, pull request; the `keycloak-config` Job applies it after the sync |
 | Keycloak version | `image:` in `base/keycloak.yaml` (and keycloak-config-cli in `base/config-job.yaml` to the build for that version) |
 | Replicas, CPU and memory | `environments/<env>/kustomization.yaml` (patch) or `base/keycloak.yaml` |
+| Partners (API clients) | `base/realms/ksys-partners.yaml` + a key in `ksys-<env>/keycloak/partner-clients`; the same name in platform-addon `partners = {...}` |
 | Users | Not in Git. Customers register themselves; staff accounts are created in the admin console |
 
 Check a change locally before the pull request: `kubectl kustomize environments/dev`.

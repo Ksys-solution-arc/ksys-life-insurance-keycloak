@@ -62,3 +62,10 @@ patches:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: keycloak
+  - target:
+      kind: ExternalSecret
+      name: keycloak-partner-clients
+    patch: |-
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ksys-prod/keycloak/partner-clients

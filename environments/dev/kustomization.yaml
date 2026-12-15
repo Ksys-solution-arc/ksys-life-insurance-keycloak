@@ -44,3 +44,10 @@ patches:
       - op: replace
         path: /spec/dataFrom/0/extract/key
         value: ksys-dev/keycloak/admin
+  - target:
+      kind: ExternalSecret
+      name: keycloak-partner-clients
+    patch: |-
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ksys-dev/keycloak/partner-clients

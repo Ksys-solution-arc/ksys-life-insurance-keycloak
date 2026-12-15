@@ -45,6 +45,7 @@ configMapGenerator:
     files:
       - realms/ksys-customers.yaml
       - realms/ksys-staff.yaml
+      - realms/ksys-partners.yaml
   # Values the realm files use as $(env:NAME)
   - name: keycloak-config-env
     literals:

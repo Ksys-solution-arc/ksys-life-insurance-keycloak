@@ -36,6 +36,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: keycloak-config-env
+            # Partner client secrets for realms/ksys-partners.yaml ($(env:PARTNER_<NAME>_SECRET))
+            - secretRef:
+                name: keycloak-partner-clients
           env:
             - name: KEYCLOAK_URL
               value: http://keycloak.keycloak.svc.cluster.local:8080

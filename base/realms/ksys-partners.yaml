@@ -1,0 +1,79 @@
+# Realm for external partners (insurance brokers, banks, TPAs) that call the partner API on
+# https://partners.<domain> from their own servers. No people sign in here: each partner is one
+# confidential client that uses the OAuth2 client credentials grant:
+#
+#   POST https://auth.<domain>/realms/ksys-partners/protocol/openid-connect/token
+#        grant_type=client_credentials, client_id=<partner>, client_secret=<secret>
+#   -> access token (JWT, 5 minutes, audience ksys-partner-api, azp=<partner>)
+#
+# Kong checks the token on the partner routes (platform-addon konnect/modules/gateway/partners.tf)
+# and maps azp to the Kong consumer with the same name. The client ID must equal the partner's
+# name in the platform-addon terraform.tfvars (partners = {...}).
+#
+# Client secrets come from AWS Secrets Manager (ksys-<env>/keycloak/partner-clients, JSON with one
+# key per partner, such as PARTNER_ACME_INSURANCE_SECRET) through the Secret
+# keycloak-partner-clients, never from Git. Applied by keycloak-config-cli (base/config-job.yaml).
+realm: ksys-partners
+displayName: KSYS Life partners
+enabled: true
+sslRequired: external
+
+registrationAllowed: false
+loginWithEmailAllowed: false
+resetPasswordAllowed: false
+rememberMe: false
+bruteForceProtected: true
+
+# Short-lived tokens: a stolen token is useless after 5 minutes; partners fetch a new one
+accessTokenLifespan: 300
+
+eventsEnabled: true
+eventsExpiration: 31536000
+# Successful and failed token requests are both recorded (who called, from which IP)
+enabledEventTypes:
+  - CLIENT_LOGIN
+  - CLIENT_LOGIN_ERROR
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+
+clientScopes:
+  # Added to every partner token: audience "ksys-partner-api" (Kong requires it). Portal tokens
+  # (ksys-customers, ksys-staff) never carry it, and partner tokens never carry "ksys-api", so
+  # neither works on the other's APIs.
+  - name: ksys-partner-api
+    description: Access to the KSYS Life partner API (partners.<domain>)
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "false"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: audience-ksys-partner-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: ksys-partner-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+
+clients:
+  # Test partner. Add a partner: copy this block, change clientId/name/secret variable, add the
+  # secret to ksys-<env>/keycloak/partner-clients, and add the partner in platform-addon.
+  - clientId: acme-insurance
+    name: ACME Insurance (test partner)
+    description: Partner API client (client credentials only)
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:PARTNER_ACME_INSURANCE_SECRET)
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    frontchannelLogout: false
+    fullScopeAllowed: false
+    defaultClientScopes:
+      - ksys-partner-api
+    optionalClientScopes: []
