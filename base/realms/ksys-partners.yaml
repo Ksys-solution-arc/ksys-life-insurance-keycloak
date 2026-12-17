@@ -77,3 +77,22 @@ clients:
     defaultClientScopes:
       - ksys-partner-api
     optionalClientScopes: []
+  # Test partner. Add a partner: copy this block, change clientId/name/secret variable, add the
+  # secret to ksys-<env>/keycloak/partner-clients, and add the partner in platform-addon.
+  - clientId: beta-assurance                              # ← partner name
+    name: Beta Assurance                                   # ← display name
+    description: Partner API client (client credentials only)
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:PARTNER_BETA_ASSURANCE_SECRET)           # ← secret key from Step 2
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    frontchannelLogout: false
+    fullScopeAllowed: false
+    defaultClientScopes:
+      - ksys-partner-api
+    optionalClientScopes: []
