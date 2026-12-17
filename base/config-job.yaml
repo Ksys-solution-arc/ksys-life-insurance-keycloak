@@ -66,6 +66,9 @@ spec:
             # $(env:NAME) in the realm files
             - name: IMPORT_VARSUBSTITUTION_ENABLED
               value: "true"
+            # Always import in full, so client secret changes reach Keycloak (no checksum skip)
+            - name: IMPORT_CACHE_ENABLED
+              value: "false"
             # Only resources created by this job are ever deleted (remote state, the default);
             # Keycloak's built-in required actions are never deleted
             - name: IMPORT_REMOTESTATE_ENABLED
